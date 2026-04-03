@@ -1,0 +1,753 @@
+openapi: 3.0.3
+info:
+  title: SmartRev Public API
+  version: 1.4.0
+  description: |
+    SmartRev API for enterprise revenue management workflows including pricing,
+    promotions, rebates, discounts, chargebacks, and quote generation.
+
+    This contract is intended for ERP, CRM, commerce, and analytics integrations.
+  contact:
+    name: SmartRev Platform Team
+    email: support@smartreviq.com
+servers:
+  - url: https://api.smartreviq.com
+    description: Production
+  - url: https://sandbox.api.smartreviq.com
+    description: Sandbox
+
+tags:
+  - name: System
+    description: Health and service diagnostics.
+  - name: Pricing
+    description: Quote pricing and rule evaluation.
+  - name: Promotions
+    description: Promotion planning and execution resources.
+  - name: Rebates
+    description: Rebate program and settlement resources.
+  - name: Discounts
+    description: Discount rule evaluation.
+  - name: Chargebacks
+    description: Chargeback claim intake and tracking.
+  - name: MasterData
+    description: Product and customer master data endpoints.
+  - name: Ingestion
+    description: Bulk data loading and job tracking.
+
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Service health status
+      tags: [System]
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+
+  /v1/pricing/quotes:
+    post:
+      operationId: createQuote
+      summary: Generate a customer-specific quote
+      tags: [Pricing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteRequest'
+      responses:
+        '200':
+          description: Quote generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/promotions:
+    get:
+      operationId: listPromotions
+      summary: List promotions with optional status filtering
+      tags: [Promotions]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Draft, Active, Paused, Completed]
+      responses:
+        '200':
+          description: Promotion list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotionListResponse'
+    post:
+      operationId: createPromotion
+      summary: Create a promotion
+      tags: [Promotions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromotionCreateRequest'
+      responses:
+        '201':
+          description: Promotion created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Promotion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /v1/promotions/{promotionId}:
+    get:
+      operationId: getPromotionById
+      summary: Fetch promotion details
+      tags: [Promotions]
+      parameters:
+        - $ref: '#/components/parameters/PromotionId'
+      responses:
+        '200':
+          description: Promotion details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Promotion'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updatePromotion
+      summary: Update promotion attributes
+      tags: [Promotions]
+      parameters:
+        - $ref: '#/components/parameters/PromotionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromotionPatchRequest'
+      responses:
+        '200':
+          description: Promotion updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Promotion'
+
+  /v1/rebates/programs:
+    get:
+      operationId: listRebatePrograms
+      summary: List rebate programs
+      tags: [Rebates]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Rebate program list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RebateProgramListResponse'
+
+  /v1/rebates/settlements/{settlementId}:
+    get:
+      operationId: getRebateSettlement
+      summary: Get rebate settlement status
+      tags: [Rebates]
+      parameters:
+        - name: settlementId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Rebate settlement details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RebateSettlement'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/discounts/evaluate:
+    post:
+      operationId: evaluateDiscount
+      summary: Evaluate discount eligibility and net impact
+      tags: [Discounts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscountEvaluationRequest'
+      responses:
+        '200':
+          description: Discount evaluation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscountEvaluationResponse'
+
+  /v1/chargebacks/claims:
+    get:
+      operationId: listChargebackClaims
+      summary: List chargeback claims
+      tags: [Chargebacks]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Open, Investigating, Recovered, Closed]
+      responses:
+        '200':
+          description: Chargeback claim list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargebackClaimListResponse'
+    post:
+      operationId: createChargebackClaim
+      summary: Create a chargeback claim
+      tags: [Chargebacks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChargebackClaimCreateRequest'
+      responses:
+        '201':
+          description: Claim created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargebackClaim'
+
+  /v1/master-data/products:
+    get:
+      operationId: listProducts
+      summary: List products
+      tags: [MasterData]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Product list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductListResponse'
+
+  /v1/master-data/customers:
+    get:
+      operationId: listCustomers
+      summary: List customers
+      tags: [MasterData]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Customer list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerListResponse'
+
+  /v1/jobs/ingest:
+    post:
+      operationId: startIngestionJob
+      summary: Start a bulk ingestion job
+      tags: [Ingestion]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestionJobRequest'
+      responses:
+        '202':
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestionJobAcceptedResponse'
+
+  /v1/jobs/ingest/{jobId}:
+    get:
+      operationId: getIngestionJob
+      summary: Get ingestion job status
+      tags: [Ingestion]
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Job status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestionJobStatus'
+
+components:
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    PromotionId:
+      name: promotionId
+      in: path
+      required: true
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        service:
+          type: string
+          example: pricing-engine
+        now:
+          type: string
+          format: date-time
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: number
+          format: double
+          example: 245.75
+        currency:
+          type: string
+          example: USD
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              example: Quantity must be greater than zero
+            requestId:
+              type: string
+              example: d1bf3ea6-95bd-4d1f-9055-4ccbdf8f6f5c
+
+    QuoteRequest:
+      type: object
+      required: [customerId, productId, quantity]
+      properties:
+        customerId:
+          type: string
+          example: CUST-1001
+        productId:
+          type: string
+          example: SKU-2009
+        quantity:
+          type: number
+          format: double
+          example: 120
+        requestedDate:
+          type: string
+          format: date
+        channel:
+          type: string
+          enum: [Direct, Distributor, Ecommerce]
+
+    QuoteResponse:
+      type: object
+      properties:
+        quoteId:
+          type: string
+          example: Q-2026-000182
+        listPrice:
+          $ref: '#/components/schemas/Money'
+        netPrice:
+          $ref: '#/components/schemas/Money'
+        appliedPromotions:
+          type: array
+          items:
+            type: string
+          example: [PROMO-120, PROMO-211]
+        expectedRebate:
+          $ref: '#/components/schemas/Money'
+        ruleTraceId:
+          type: string
+          example: TRACE-7982
+
+    Promotion:
+      type: object
+      properties:
+        promotionId:
+          type: string
+          example: PROMO-10021
+        name:
+          type: string
+          example: Spring Volume Accelerator
+        status:
+          type: string
+          enum: [Draft, Active, Paused, Completed]
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        objective:
+          type: string
+          example: Increase regional volume by 8%
+
+    PromotionCreateRequest:
+      type: object
+      required: [name, startDate, endDate]
+      properties:
+        name:
+          type: string
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        objective:
+          type: string
+        simulationMode:
+          type: string
+          enum: [Conservative, Standard, Aggressive]
+
+    PromotionPatchRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [Draft, Active, Paused, Completed]
+        objective:
+          type: string
+
+    PromotionListResponse:
+      type: object
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Promotion'
+
+    RebateProgram:
+      type: object
+      properties:
+        rebateProgramId:
+          type: string
+          example: REB-9001
+        name:
+          type: string
+          example: Q1 Growth Rebate
+        status:
+          type: string
+          enum: [Draft, Active, Closed]
+        accrualMethod:
+          type: string
+          example: PercentageOfNetSales
+
+    RebateProgramListResponse:
+      type: object
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RebateProgram'
+
+    RebateSettlement:
+      type: object
+      properties:
+        settlementId:
+          type: string
+          example: RSET-4001
+        rebateProgramId:
+          type: string
+          example: REB-9001
+        period:
+          type: string
+          example: 2026-Q1
+        status:
+          type: string
+          enum: [Open, PendingApproval, Approved, Paid]
+        settlementAmount:
+          $ref: '#/components/schemas/Money'
+
+    DiscountEvaluationRequest:
+      type: object
+      required: [customerId, productId, requestedDiscountPct]
+      properties:
+        customerId:
+          type: string
+        productId:
+          type: string
+        requestedDiscountPct:
+          type: number
+          format: double
+          example: 12.5
+        quantity:
+          type: number
+          format: double
+
+    DiscountEvaluationResponse:
+      type: object
+      properties:
+        approved:
+          type: boolean
+          example: true
+        maxAllowedDiscountPct:
+          type: number
+          format: double
+          example: 15
+        marginImpactPct:
+          type: number
+          format: double
+          example: 3.7
+        approvalRequired:
+          type: boolean
+          example: false
+
+    ChargebackClaim:
+      type: object
+      properties:
+        claimId:
+          type: string
+          example: CB-5012
+        invoiceNumber:
+          type: string
+          example: INV-2100011
+        status:
+          type: string
+          enum: [Open, Investigating, Recovered, Closed]
+        claimAmount:
+          $ref: '#/components/schemas/Money'
+        createdAt:
+          type: string
+          format: date-time
+
+    ChargebackClaimCreateRequest:
+      type: object
+      required: [invoiceNumber, customerId, claimAmount]
+      properties:
+        invoiceNumber:
+          type: string
+        customerId:
+          type: string
+        reasonCode:
+          type: string
+          example: PRICING_MISMATCH
+        claimAmount:
+          $ref: '#/components/schemas/Money'
+
+    ChargebackClaimListResponse:
+      type: object
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChargebackClaim'
+
+    Product:
+      type: object
+      properties:
+        productId:
+          type: string
+          example: SKU-2009
+        productName:
+          type: string
+          example: SmartRev Premium Cleaner 500ml
+        uom:
+          type: string
+          example: EA
+        baseCost:
+          $ref: '#/components/schemas/Money'
+
+    ProductListResponse:
+      type: object
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+
+    Customer:
+      type: object
+      properties:
+        customerId:
+          type: string
+          example: CUST-1001
+        customerName:
+          type: string
+          example: North Retail Group
+        channel:
+          type: string
+          example: Distributor
+        region:
+          type: string
+          example: NA
+
+    CustomerListResponse:
+      type: object
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Customer'
+
+    IngestionJobRequest:
+      type: object
+      required: [dataset, fileUrl]
+      properties:
+        dataset:
+          type: string
+          enum: [products, customers, contracts, rebates]
+        fileUrl:
+          type: string
+          format: uri
+          example: s3://smartrev-data/inbound/products_20260214.csv
+        idempotencyKey:
+          type: string
+          example: ingest-products-20260214
+
+    IngestionJobAcceptedResponse:
+      type: object
+      properties:
+        jobId:
+          type: string
+          example: JOB-21009
+        status:
+          type: string
+          example: Accepted
+        submittedAt:
+          type: string
+          format: date-time
+
+    IngestionJobStatus:
+      type: object
+      properties:
+        jobId:
+          type: string
+        dataset:
+          type: string
+        status:
+          type: string
+          enum: [Accepted, Running, Succeeded, Failed]
+        submittedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        recordsProcessed:
+          type: integer
+          example: 120000
+        recordsRejected:
+          type: integer
+          example: 3
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+security:
+  - bearerAuth: []
