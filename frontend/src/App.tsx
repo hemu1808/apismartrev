@@ -4,6 +4,7 @@ import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom"
 const OverviewPage = lazy(() => import("./pages/OverviewPage"));
 const KnowledgePage = lazy(() => import("./pages/KnowledgePage"));
 const ApiDocsPage = lazy(() => import("./pages/ApiDocsPage"));
+const ScriptApiReference = lazy(() => import("./pages/ScriptApiReference"));
 const ReleaseNotesPage = lazy(() => import("./pages/ReleaseNotesPage"));
 
 interface NavItem {
@@ -14,7 +15,8 @@ interface NavItem {
 const navItems: NavItem[] = [
   { to: "/overview", label: "Overview" },
   { to: "/knowledge", label: "Knowledge" },
-  { to: "/api-docs", label: "API Reference" },
+  { to: "/api-docs", label: "REST API Reference" },
+  { to: "/script-api", label: "Script API Reference" },
   { to: "/release-notes", label: "Release Notes" }
 ];
 
@@ -84,6 +86,7 @@ export default function App(): React.JSX.Element {
               <Route path="/overview" element={<OverviewPage />} />
               <Route path="/knowledge" element={<KnowledgePage />} />
               <Route path="/api-docs" element={<ApiDocsPage />} />
+              <Route path="/script-api" element={<ScriptApiReference />} />
               <Route path="/release-notes" element={<ReleaseNotesPage />} />
             </Routes>
           </Suspense>

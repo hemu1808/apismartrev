@@ -478,6 +478,16 @@ app.get("/docs/search", async (req: express.Request, res: express.Response, next
   }
 });
 
+app.get("/docs/script-api", async (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+  try {
+    const scriptApiPath = path.resolve(process.cwd(), "src/data/script-api.json");
+    const spec = await fs.readFile(scriptApiPath, "utf8");
+    res.json(JSON.parse(spec));
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.all(["/proxy", "/proxy/*"], async (req: express.Request, res: express.Response) => {
   const requestId = (res.locals as any).requestId;
 

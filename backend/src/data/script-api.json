@@ -1,0 +1,574 @@
+{
+  "title": "SmartRev Script API Reference",
+  "description": "SmartRev is a no-infrastructure scripting platform for business operations -- pricing, rebates, settlements, approvals, and data workflows. Instead of building and maintaining backend services, your team writes lightweight JavaScript scripts that run inside SmartRev's secure execution environment. Scripts have full access to your data, external APIs, email, S3 storage, AI services, and approval workflows through a single unified api object.",
+  "overview": {
+    "description": "Scripts run in a secure sandbox with access to the api object. There are three script types:",
+    "types": [
+      { "type": "Definition", "uses": "api.input()", "purpose": "Define form fields" },
+      { "type": "Calculation", "uses": "api.output(), api.find(), etc.", "purpose": "Business logic, outputs" },
+      { "type": "Post-Approval", "uses": "api.find(), api.insert(), etc.", "purpose": "Background processing (14 min timeout)" }
+    ],
+    "warning": "Documents store field values in an inputs[] array using {name, value, label} objects -- not as direct top-level properties. Always use api.getInputValue('fieldName') to safely read a field value."
+  },
+  "sections": [
+    {
+      "id": "document-structure",
+      "title": "1. Document Structure",
+      "methods": [
+        {
+          "name": "api.input(config)",
+          "description": "Define a form input field. Definition scripts only.",
+          "table": [
+            { "col1": "config.ui_type", "col2": "string", "col3": "text, number, date, select, checkbox, search, search_customer, search_product, table_editor, date_range, hidden, file_upload, textarea, currency, lookup" },
+            { "col1": "config.name", "col2": "string", "col3": "Field name (unique per document)" },
+            { "col1": "config.label", "col2": "string", "col3": "Display label" },
+            { "col1": "config.required", "col2": "boolean", "col3": "Whether field is required" },
+            { "col1": "config.section", "col2": "string", "col3": "Section grouping" },
+            { "col1": "config.options", "col2": "array", "col3": "For select: [{ value, label }]" },
+            { "col1": "config.defaultValue", "col2": "any", "col3": "Default value" },
+            { "col1": "config.placeholder", "col2": "string", "col3": "Placeholder text" },
+            { "col1": "config.disabled", "col2": "boolean", "col3": "Disable field" },
+            { "col1": "config.readonly", "col2": "boolean", "col3": "Read-only field" },
+            { "col1": "config.depends_on", "col2": "string", "col3": "Parent field name for cascading" },
+            { "col1": "config.accept", "col2": "string", "col3": "File types for file_upload" }
+          ],
+          "code": "// Text input\napi.input({ ui_type: 'text', name: 'rebate_id', label: 'Rebate ID', required: true });\n\n// Dropdown with static options\napi.input({ ui_type: 'select', name: 'frequency', label: 'Frequency',\n  options: [{ value: 'Monthly', label: 'Monthly' }, { value: 'Quarterly', label: 'Quarterly' }] });\n\n// Dropdown with DB-driven options\nconst orgs = await api.find('z_table_data', { where: { config_table: 'SALES_ORG', is_active: true } });\napi.input({ ui_type: 'select', name: 'sales_org', label: 'Sales Org',\n  options: orgs.map(o => ({ value: o.key_value, label: `${o.key_value}: ${o.udf_string_01 || ''}` })) });\n\n// File upload\napi.input({ ui_type: 'file_upload', name: 'uploaded_data', label: 'Upload File',\n  required: true, accept: '.xlsx,.xls,.csv' });\n\n// Hidden field\napi.input({ ui_type: 'hidden', name: 'internal_flag', label: '', defaultValue: 'auto' });"
+        },
+        {
+          "name": "api.output(name, label, value, type?, section?)",
+          "description": "Create a calculated output. Calculation scripts only.",
+          "table": [
+            { "col1": "name", "col2": "string", "col3": "Unique output name" },
+            { "col1": "label", "col2": "string", "col3": "Display label" },
+            { "col1": "value", "col2": "any", "col3": "Output value" },
+            { "col1": "type", "col2": "string", "col3": "simple, currency, percentage, number, date, JSON, gauge, table" },
+            { "col1": "section", "col2": "string", "col3": "Section grouping" }
+          ],
+          "code": "api.output('total', 'Total Amount', 15000.50, 'currency', 'Summary');\napi.output('margin', 'Margin %', 23.5, 'percentage', 'Summary');\napi.output('preview', 'Data Preview', rows, 'table', 'Results');\napi.output('config', 'Configuration', { key: 'value' }, 'JSON', 'Debug');\n\n// Special: blocks Next Step in business operations\napi.output('_validation_failed', 'Validation Failed', true, 'simple', 'Errors');"
+        },
+        {
+          "name": "api.response(result)",
+          "description": "Set the script return value.",
+          "code": "api.response({ success: true, message: 'Calculation complete', data: results });"
+        },
+        {
+          "name": "api.addError(code, message)",
+          "description": "Add a validation error (prevents document saving).",
+          "code": "api.addError('MISSING_CUSTOMER', 'Customer ID is required');\napi.addError('INVALID_AMOUNT', `Amount ${amount} exceeds maximum of ${max}`);"
+        }
+      ]
+    },
+    {
+      "id": "data-reading",
+      "title": "2. Data Reading",
+      "methods": [
+        {
+          "name": "api.getInputValue(name) → any",
+          "description": "Get input field value from current document. Returns null if not found.",
+          "code": "const customerId = api.getInputValue('customer_id');     // 'C001'\nconst fileData = api.getInputValue('uploaded_data');     // { fileName, s3Key, rowCount, ... }"
+        },
+        {
+          "name": "api.setInputValue(name, value) → boolean",
+          "description": "Set an input field value programmatically. Returns true if found.",
+          "code": "api.setInputValue('calculated_price', 125.50);\napi.setInputValue('status', 'VALIDATED');"
+        },
+        {
+          "name": "api.getDocumentValue(name) → any",
+          "description": "Get a document-level property.",
+          "code": "const docNum = api.getDocumentValue('document_number');  // 'REB-00123'\nconst status = api.getDocumentValue('workflow_status');  // 'APPROVED'\nconst tableId = api.getDocumentValue('table_id');        // UUID"
+        },
+        {
+          "name": "api.getLines() → array",
+          "description": "Get all line items from the current document.",
+          "code": "const lines = api.getLines();\nconst total = lines.reduce((sum, line) => {\n  const amount = api.extractInput(line, 'line_amount') || 0;\n  return sum + Number(amount);\n}, 0);"
+        },
+        {
+          "name": "api.getParam(name) → any",
+          "description": "Get a parameter passed to ad-hoc/custom flow script execution.",
+          "code": "const document = api.getParam('document');\nconst instanceId = api.getParam('instanceId');\nconst stepConfig = api.getParam('step_config');  // { target_table, async, ... }"
+        },
+        {
+          "name": "api.getParentInput(name) → any",
+          "description": "Get an input from the parent document (line-level scripts).",
+          "code": "const condType = api.getParentInput('condition_type');  // 'K007'"
+        },
+        {
+          "name": "api.getParentInputs() → object",
+          "description": "Get all parent inputs as key-value object.",
+          "code": "const parent = api.getParentInputs();  // { condition_type: 'K007', sales_org: '3130' }"
+        },
+        {
+          "name": "api.extractInput(source, name) → any",
+          "description": "Extract input value from any document, inputs array, or JSON string.",
+          "code": "const val = api.extractInput(otherDocument, 'customer_id');\nconst val2 = api.extractInput(inputsArray, 'amount');\nconst val3 = api.extractInput('{\"inputs\":[{\"name\":\"x\",\"value\":1}]}', 'x');"
+        }
+      ]
+    },
+    {
+      "id": "filter-builders",
+      "title": "3. Filter Builders",
+      "methods": [
+        {
+          "name": "api.where(field, operatorOrValue, value?) → object",
+          "description": "Build a Prisma where clause.",
+          "table": [
+            { "col1": "= (default)", "col2": "api.where('status', 'ACTIVE') → { status: 'ACTIVE' }" },
+            { "col1": "!=", "col2": "api.where('status', '!=', 'DELETED') → { status: { not: 'DELETED' } }" },
+            { "col1": ">, >=, <, <=", "col2": "api.where('amount', '>=', 1000) → { amount: { gte: 1000 } }" },
+            { "col1": "in", "col2": "api.where('type', 'in', ['A','B']) → { type: { in: ['A','B'] } }" },
+            { "col1": "notIn", "col2": "api.where('status', 'notIn', ['X','Y'])" },
+            { "col1": "contains", "col2": "api.where('name', 'contains', 'Corp')" },
+            { "col1": "startsWith", "col2": "api.where('code', 'startsWith', 'REB')" },
+            { "col1": "endsWith", "col2": "api.where('email', 'endsWith', '@acme.com')" },
+            { "col1": "like", "col2": "api.where('name', 'like', '%smith%')" }
+          ]
+        },
+        {
+          "name": "api.whereAny(...conditions) → { OR: [...] }",
+          "description": "Combine with OR logic",
+          "code": "const filter = api.whereAny(\n  api.where('status', 'ACTIVE'),\n  api.where('status', 'PENDING')\n);"
+        },
+        {
+          "name": "api.whereAll(...conditions) → { AND: [...] }",
+          "description": "Combine with AND logic",
+          "code": "const filter = api.whereAll(\n  api.where('amount', '>=', 100),\n  api.where('amount', '<=', 10000)\n);"
+        },
+        {
+          "name": "NULL conditions",
+          "description": "api.whereNull(field) → { field: null }\napi.whereNotNull(field) → { NOT: { field: null } }"
+        }
+      ]
+    },
+    {
+      "id": "data-querying",
+      "title": "4. Data Querying",
+      "methods": [
+        {
+          "name": "api.find(tableName, filter?) → Promise<array>",
+          "description": "Query any table. Works with Prisma models, config tables, and raw DB tables.",
+          "table": [
+            { "col1": "tableName", "col2": "string", "col3": "Table name" },
+            { "col1": "filter.where", "col2": "object", "col3": "Where clause" },
+            { "col1": "filter.orderBy", "col2": "object", "col3": "Sort order" },
+            { "col1": "filter.take", "col2": "number", "col3": "Limit rows" },
+            { "col1": "filter.skip", "col2": "number", "col3": "Skip rows" }
+          ],
+          "code": "// Simple find\nconst customers = await api.find('customers', { where: { status: 'ACTIVE' } });\n\n// With ordering and limit\nconst recent = await api.find('rebates', {\n  where: { sales_org: '3130' },\n  orderBy: { created_date: 'desc' },\n  take: 10\n});\n\n// Z-table data\nconst orgs = await api.find('z_table_data', {\n  where: { config_table: 'SALES_ORG', is_active: true }\n});"
+        },
+        {
+          "name": "api.query(tableName, options?) → Promise<array>",
+          "description": "Enhanced find with column projection.",
+          "code": "const results = await api.query('billing_data', {\n  where: api.where('customer_id', 'C001'),\n  orderBy: { billing_date: 'desc' },\n  take: 100,\n  select: ['customer_id', 'amount', 'billing_date']\n});"
+        },
+        {
+          "name": "api.count(tableName, where?) → Promise<number>",
+          "description": "Count rows without fetching data.",
+          "code": "const total = await api.count('customer_transactions', { customer_id: 'C001', period: '2025-M12' });"
+        },
+        {
+          "name": "api.queryRaw(sql, params?) → Promise<array>",
+          "description": "Execute raw parameterized SQL. Use ? for placeholders.",
+          "code": "const results = await api.queryRaw(\n  'SELECT customer_id, SUM(amount) as total FROM billing_data WHERE period = ? GROUP BY customer_id',\n  ['2025-M12']\n);"
+        }
+      ]
+    },
+    {
+      "id": "lookup-tables",
+      "title": "5. Lookup Tables",
+      "methods": [
+        {
+          "name": "api.lookup(tableName, key, attr?) → Promise<any>",
+          "description": "Config table (z_table) lookup.",
+          "code": "const row = await api.lookup('EXCHANGE_RATES', 'USD');\nconst rate = await api.lookup('EXCHANGE_RATES', 'USD', 'rate');  // 1.12\nconst val = await api.lookup('PRICING_MATRIX', { region: 'US', tier: 'GOLD' }, 'discount');\nconst subset = await api.lookup('CUSTOMER_CONFIG', 'C001', ['name', 'tier', 'credit_limit']);"
+        },
+        {
+          "name": "api.findLookup(tableName, where?) → Promise<array>",
+          "description": "Query a config table with filters.",
+          "code": "const allRates = await api.findLookup('EXCHANGE_RATES');\nconst usdRates = await api.findLookup('EXCHANGE_RATES', { currency: 'USD' });"
+        },
+        {
+          "name": "api.findZTable(tableName) → Promise<array>",
+          "description": "Legacy alias for findLookup() — returns all rows from a config table with no filters.",
+          "code": "const allTiers = await api.findZTable('PRICING_TIERS');\n// Equivalent to: await api.findLookup('PRICING_TIERS')"
+        },
+        {
+          "name": "api.queryLookup(tableName, where?, options?) → Promise<array>",
+          "description": "Query config table with sorting and pagination.",
+          "code": "const sorted = await api.queryLookup('PRICING_TIERS',\n  { region: { equals: 'US' } },\n  { orderBy: { min_quantity: 'asc' }, take: 50 }\n);"
+        }
+      ]
+    },
+    {
+      "id": "streaming",
+      "title": "6. Streaming",
+      "methods": [
+        {
+          "name": "api.cursor(tableName, options?) → AsyncIterator",
+          "description": "Stream large datasets in batches. Default batch size: 500.",
+          "code": "let total = 0;\nfor await (const batch of api.cursor('billing_data', {\n  where: { period: '2025-M12' },\n  batchSize: 1000,\n  orderBy: { customer_id: 'asc' }\n})) {\n  total += batch.reduce((sum, row) => sum + Number(row.amount || 0), 0);\n}"
+        }
+      ]
+    },
+    {
+      "id": "aggregation",
+      "title": "7. Aggregation",
+      "methods": [
+        {
+          "name": "api.aggregate(tableName, options) → Promise<array>",
+          "description": "Server-side GROUP BY with aggregate functions.",
+          "table": [
+            { "col1": "where", "col2": "object", "col3": "Filter rows" },
+            { "col1": "groupBy", "col2": "string[]", "col3": "Group by columns" },
+            { "col1": "sum", "col2": "string[]", "col3": "SUM columns → sum_column" },
+            { "col1": "avg", "col2": "string[]", "col3": "AVG columns → avg_column" },
+            { "col1": "min", "col2": "string[]", "col3": "MIN columns → min_column" },
+            { "col1": "max", "col2": "string[]", "col3": "MAX columns → max_column" },
+            { "col1": "count", "col2": "boolean", "col3": "Include row count → count" },
+            { "col1": "having", "col2": "string", "col3": "HAVING clause" },
+            { "col1": "orderBy", "col2": "object", "col3": "Sort" },
+            { "col1": "limit", "col2": "number", "col3": "Limit groups" }
+          ],
+          "code": "const [totals] = await api.aggregate('billing_data', {\n  where: { customer_id: 'C001', period: '2026-01' },\n  sum: ['amount', 'quantity'],\n  count: true\n});\n// totals = { sum_amount: 15000, sum_quantity: 500, count: 42 }\n\nconst byCustomer = await api.aggregate('customer_transactions', {\n  where: { region: 'US' },\n  groupBy: ['customer_id', 'period'],\n  sum: ['amount'],\n  count: true,\n  orderBy: { sum_amount: 'desc' },\n  limit: 20\n});"
+        }
+      ]
+    },
+    {
+      "id": "json-query-helpers",
+      "title": "8. JSON Query Helpers",
+      "methods": [
+        {
+          "name": "api.findByInput(tableName, inputName, value, options?) → Promise<array>",
+          "description": "Find documents where inputs JSON contains a specific field value.",
+          "code": "const docs = await api.findByInput('rebates', 'sales_org', 'US01');\nconst filtered = await api.findByInput('discounts', 'condition_type', 'K007', {\n  where: { status: 'APPROVED' }\n});"
+        },
+        {
+          "name": "api.findByField(tableName, column, conditions, options?) → Promise<array>",
+          "description": "Query JSON columns with multiple conditions.",
+          "code": "const results = await api.findByField('rebates', 'inputs', [\n  { field: 'sales_org', op: '=', value: 'US01' },\n  { field: 'amount', op: '>=', value: 1000 }\n], { orderBy: { created_date: 'desc' }, limit: 50 });"
+        }
+      ]
+    },
+    {
+      "id": "line-access",
+      "title": "9. Line Access",
+      "methods": [
+        {
+          "name": "api.activeLine() → object | null",
+          "description": "Get the line currently being processed (line-level scripts only)."
+        },
+        {
+          "name": "api.getLine(id) → object | null",
+          "description": "Get a specific line by line_number (int) or table_id (UUID)."
+        },
+        {
+          "name": "api.getLineResult(lineNumber) → object | null",
+          "description": "Get another line's calculation results."
+        },
+        {
+          "name": "api.isLineCalculated(lineNumber) → boolean",
+          "description": "Check if a line has completed calculation."
+        },
+        {
+          "name": "api.deferLine(reason?) → void",
+          "description": "Defer current line to second pass (for dependencies).",
+          "code": "const prevLine = api.getLineResult(api.activeLine().line_number - 1);\nif (!prevLine) {\n  api.deferLine('Waiting for previous line');\n  return;\n}"
+        }
+      ]
+    },
+    {
+      "id": "master-data",
+      "title": "10. Master Data",
+      "methods": [
+        {
+          "name": "api.material(attr, materialNumber?) → Promise<any>",
+          "description": "Context-aware material lookup. Resolves material from line context if not provided. Pass null for attr to get full row.",
+          "code": "const group = await api.material('material_group', 'MAT-001');\nconst fullRow = await api.material(null, 'MAT-001');\nconst fromContext = await api.material('description');  // uses current line's material"
+        },
+        {
+          "name": "api.customer(attr, customerId?) → Promise<any>",
+          "description": "Context-aware customer lookup. Resolves from document context if not provided.",
+          "code": "const name = await api.customer('name', 'C001');\nconst tier = await api.customer('customer_group');  // uses current document's customer"
+        }
+      ]
+    },
+    {
+      "id": "user-context",
+      "title": "11. User & Context",
+      "methods": [
+        {
+          "name": "Context APIs",
+          "description": "api.currentUser() → { id, email, name, role } | null\napi.userRoles() → string[]\napi.targetDate() → string (YYYY-MM-DD)",
+          "code": "const user = api.currentUser();\nconst roles = api.userRoles();   // ['rebates_read', 'rebates_write', ...]\nconst date = api.targetDate();   // '2026-04-07'"
+        }
+      ]
+    },
+    {
+      "id": "cache",
+      "title": "12. Cache",
+      "methods": [
+        {
+          "name": "api.setCache(key, value) / api.getCache(key) → any",
+          "description": "Shared across script phases (pre-calc → line → header).",
+          "code": "// Cache expensive lookup once, reuse across 1000 lines\nlet rates = api.getCache('RATES');\nif (!rates) {\n  rates = await api.findLookup('EXCHANGE_RATES');\n  api.setCache('RATES', rates);\n}\n\n// Anti-pattern (N+1 queries): querying DB for every line is slow. Cache once and look up from a Map.\nconst allRates = await api.find('rates', {});\nconst rateMap = new Map(allRates.map(r => [r.code, r.rate]));\nfor (const line of lines) {\n  const rate = rateMap.get(line.currency);\n}"
+        }
+      ]
+    },
+    {
+      "id": "logging-debugging",
+      "title": "13. Logging & Debugging",
+      "methods": [
+        {
+          "name": "api.log(level, message, context?) → void",
+          "description": "Log an event.",
+          "code": "api.log('info', 'Processing started', { docId: 'REB-001', lineCount: 50 });\napi.log('warn', 'Missing customer data');\napi.log('error', 'Calculation failed', { error: err.message });"
+        },
+        {
+          "name": "api.debug(label, value) → void",
+          "description": "Log a debugging piece of info.",
+          "code": "api.debug('discount_rate', 0.15);"
+        },
+        {
+          "name": "api.benchmark(label) → number",
+          "description": "Timing information.",
+          "code": "api.benchmark('query_time');\nconst data = await api.find('billing_data', { where: { period: '2025-M12' } });\nconst ms = api.benchmark('query_time');  // returns duration in ms"
+        }
+      ]
+    },
+    {
+      "id": "email",
+      "title": "14. Email",
+      "methods": [
+        {
+          "name": "Email APIs",
+          "description": "api.sendEmail(to, subject, message, options?) → Promise<object>\napi.sendHtmlEmail(to, subject, html, options?) → Promise<object>\napi.sendTemplateEmail(to, templateId, data, options?) → Promise<object>\napi.sendNotification(to, subject, message, options?) → Promise<object>",
+          "code": "await api.sendEmail('user@example.com', 'Rebate Approved', 'Your rebate REB-001 has been approved.');\n\nawait api.sendHtmlEmail(['admin@co.com', 'mgr@co.com'], 'Report Ready',\n  '<h1>Monthly Report</h1><p>Click <a href=\"...\">here</a> to view.</p>');\n\nawait api.sendTemplateEmail('user@co.com', 'approval_notification', {\n  document_number: 'REB-001', approver: 'John Smith', amount: '$15,000'\n});\n\nawait api.sendNotification('oncall@co.com', 'URGENT: Settlement Failed',\n  'Settlement CN-456 failed with error: timeout');"
+        }
+      ]
+    },
+    {
+      "id": "integration-middleware",
+      "title": "15. Integration & Middleware",
+      "methods": [
+        {
+          "name": "api.callMiddleware(module, payload, options?) → Promise<object>",
+          "description": "Call an integration module (e.g., SAP).",
+          "table": [
+            { "col1": "module", "col2": "string", "col3": "Module identifier (e.g., \"sap\")" },
+            { "col1": "payload", "col2": "object", "col3": "Request body" },
+            { "col1": "options.timeout", "col2": "number", "col3": "Timeout in ms (default: 30000)" },
+            { "col1": "options.throwOnError", "col2": "boolean", "col3": "Throw on HTTP errors (default: true)" }
+          ],
+          "code": "const result = await api.callMiddleware('sap', {\n  action: 'post_accrual', document_number: 'ACC-001', amount: 15000\n});"
+        },
+        {
+          "name": "api.asyncHttpCall(url, body, method?, headers?) → Promise<object>",
+          "description": "Returns: { success, status, data } or { success: false, error }",
+          "code": "const resp = await api.asyncHttpCall('https://api.example.com/webhook',\n  { event: 'rebate_approved', id: 'REB-001' }, 'POST',\n  { 'Authorization': 'Bearer token123' });"
+        },
+        {
+          "name": "Miscellaneous Integration APIs",
+          "description": "api.publishConditionEvent(payload) → Promise<{ messageId, batchId }>\napi.notifyAccrualPostingReady(batchNumber, rebateDocNumber?) → Promise<void>\napi.notifySettlementPostingReady(documentNumber, rebateDocNumber?) → Promise<void>\napi.getIntegrationMode(entityType) → Promise<string>\napi.createNewRevision(entityName, documentId) → Promise<object>"
+        }
+      ]
+    },
+    {
+      "id": "data-writing",
+      "title": "16. Data Writing",
+      "methods": [
+        {
+          "name": "api.insert(tableName, data) → Promise<object>",
+          "description": "Insert a single row. Works with Prisma models and raw DB tables.",
+          "code": "const created = await api.insert('customer_transactions', {\n  customer_id: 'C001', period: '2025-M12', region: 'US',\n  currency: 'USD', amount: 5000.00\n});"
+        },
+        {
+          "name": "api.bulkInsert(tableName, rows) → Promise<{ inserted }>",
+          "description": "Bulk insert multiple rows.",
+          "code": "const result = await api.bulkInsert('billing_data', mappedRows);\n// result = { inserted: 500 }"
+        },
+        {
+          "name": "api.update(tableName, where, data) → Promise<{ updated }>",
+          "description": "Update rows matching where condition.",
+          "code": "await api.update('rebates', { document_number: 'REB-001' }, { status: 'APPROVED' });"
+        },
+        {
+          "name": "api.upsert(tableName, uniqueKey, data) → Promise<object>",
+          "description": "Insert or update based on unique key. Works with Prisma models only.",
+          "code": "await api.upsert('document_sequences', { entity_name: 'rebates' }, { counter: 124 });"
+        },
+        {
+          "name": "api.remove(tableName, where) → Promise<{ deleted }>",
+          "description": "Delete rows matching where condition.",
+          "code": "await api.remove('customer_transactions', { customer_id: 'C001', period: '2025-M12' });"
+        },
+        {
+          "name": "api.nextDocNumber(entityName) → Promise<string>",
+          "description": "Generate next sequential document number.",
+          "code": "const docNum = await api.nextDocNumber('settlements');  // 'CN-00001'"
+        },
+        {
+          "name": "api.save() → Promise<void>",
+          "description": "Save current document state to database."
+        }
+      ]
+    },
+    {
+      "id": "database-operations",
+      "title": "17. Database Operations",
+      "methods": [
+        {
+          "name": "api.database.query({ tableName, query }) → Promise<array>",
+          "code": "const rows = await api.database.query({\n  tableName: 'rebates',\n  query: { where: { status: 'ACTIVE' }, orderBy: { created_date: 'desc' }, take: 50 }\n});"
+        },
+        {
+          "name": "api.database.execute({ tableName, operation, where?, data }) → Promise<any>",
+          "description": "Operations: create, update, upsert, createMany, deleteMany",
+          "code": "// Create\nawait api.database.execute({ tableName: 'rebates', operation: 'create', data: { ... } });\n\n// Update\nawait api.database.execute({ tableName: 'rebates', operation: 'update',\n  where: { document_number: 'REB-001' }, data: { status: 'CLOSED' } });\n\n// Delete\nawait api.database.execute({ tableName: 'temp_data', operation: 'deleteMany',\n  where: { created_date: { lt: '2025-01-01' } } });"
+        },
+        {
+          "name": "api.database.getNextDocumentNumber(entityName) → Promise<string>",
+          "description": "Same as api.nextDocNumber()."
+        }
+      ]
+    },
+    {
+      "id": "s3-storage",
+      "title": "18. S3 Storage",
+      "methods": [
+        {
+          "name": "api.getS3Json(key) → Promise<object>",
+          "description": "Read a JSON file from S3.",
+          "code": "const config = await api.getS3Json('configuration/exchange_rates.json');\nconst staged = await api.getS3Json('temp/upload-staging/instance-id/transformed.json');"
+        },
+        {
+          "name": "api.putS3Json(key, data) → Promise<any>",
+          "description": "Write a JSON object to S3.",
+          "code": "await api.putS3Json('temp/upload-staging/instance-id/transformed.json', mappedRows);\nawait api.putS3Json('temp/upload-staging/instance-id/metadata.json', {\n  target_table: 'customer_transactions',\n  upsert_keys: ['customer_id', 'period', 'region'],\n  id_field: 'table_id'\n});"
+        },
+        {
+          "name": "api.deleteS3Object(key) → Promise<void>",
+          "description": "Delete an S3 object. Useful for cleaning up staging files after processing.",
+          "code": "await api.deleteS3Object('temp/upload-staging/instance-id/transformed.json');"
+        }
+      ]
+    },
+    {
+      "id": "workflow",
+      "title": "19. Workflow",
+      "methods": [
+        {
+          "name": "api.createWorkflow() → void",
+          "description": "Initialize empty workflow. Must call before addStep."
+        },
+        {
+          "name": "api.addStep(config) → void",
+          "description": "Add an approval workflow step.",
+          "code": "api.createWorkflow();\napi.addStep({\n  step_id: 'mgr_approval',\n  label: 'Manager Approval',\n  actors: { role: 'rebate_manager' },\n  step_order: 1,\n  sla_hours: 48\n});\napi.addStep({\n  step_id: 'dir_approval',\n  label: 'Director Approval',\n  actors: { role: 'director' },\n  rules: { required_if: { field: 'total_amount', operator: '>=', value: 50000 } },\n  step_order: 2,\n  sla_hours: 72\n});"
+        }
+      ]
+    },
+    {
+      "id": "ai-ml",
+      "title": "20. AI & ML",
+      "methods": [
+        {
+          "name": "api.getAIGuidance(modelName, inputs, options?) → Promise<object | null>",
+          "description": "Returns null gracefully if AI service unavailable."
+        },
+        {
+          "name": "api.getQuotePricing(quoteInput) → Promise<object | null>",
+          "description": "Returns: { recommended_price, recommended_discount, win_probability, action }",
+          "code": "const pricing = await api.getQuotePricing({ part_no: 'MAT-001', qty: 500, customer: 'C001' });\nif (pricing) {\n  api.output('ai_price', 'AI Recommended Price', pricing.recommended_price, 'currency', 'AI');\n  api.output('win_prob', 'Win Probability', pricing.win_probability, 'percentage', 'AI');\n}"
+        }
+      ]
+    },
+    {
+      "id": "progress-tracking",
+      "title": "21. Progress Tracking",
+      "methods": [
+        {
+          "name": "api.updateProgress(current, total, message?) → Promise<void>",
+          "description": "Track progress for long-running scripts (visible in UI as progress bar).",
+          "code": "for (let i = 0; i < rows.length; i += 500) {\n  const batch = rows.slice(i, i + 500);\n  await api.updateProgress(i + batch.length, rows.length, `Processing batch ${Math.floor(i/500) + 1}...`);\n  await api.bulkInsert('target_table', batch);\n}"
+        },
+        {
+          "name": "api.updateJobProgress(jobId, updates) → Promise<void>",
+          "description": "Update post-approval job status.",
+          "code": "await api.updateJobProgress(jobId, {\n  status: 'running', lines_processed: 50, lines_succeeded: 48, lines_failed: 2\n});"
+        }
+      ]
+    },
+    {
+      "id": "condition-records",
+      "title": "22. Condition Records",
+      "methods": [
+        {
+          "name": "api.conditionRecords APIs",
+          "description": "api.conditionRecords.find(criteria) → Promise<array>\napi.conditionRecords.create(data) → Promise<object>\napi.conditionRecords.createMany(records) → Promise<{ count, ids, records }>\napi.conditionRecords.update(tableId, data) → Promise<object>\napi.conditionRecords.splice(criteria, newSegment) → Promise<object>\napi.conditionRecords.shortenValidity(tableId, newValidTo, modifiedBy) → Promise<object>\napi.conditionRecords.invalidate(tableId, modifiedBy) → Promise<object>\napi.conditionRecords.delete(tableId) → Promise<{ deleted: true, table_id }>\napi.conditionRecords.orchestrate(operations, modifiedBy) → Promise<{ results, errors, summary }>",
+          "code": "const record = await api.conditionRecords.create({\n  condition_type_id: 'uuid', sap_condition_type: 'ZREB',\n  rate: 5.00, valid_from: '2026-01-01', valid_to: '2026-12-31'\n});\n\nconst result = await api.conditionRecords.orchestrate([\n  { action: 'create', data: { sap_condition_type: 'ZREB', rate: 5.0, ... } },\n  { action: 'invalidate', tableId: 'old-record-uuid' },\n  { action: 'splice', criteria: { ... }, newSegment: { rate: 7.0, valid_from: '2026-06-01' } }\n], 'system');"
+        }
+      ]
+    },
+    {
+      "id": "context-tables",
+      "title": "23. Context Tables",
+      "methods": [
+        {
+          "name": "Context Table APIs",
+          "description": "Custom flow instance-scoped storage using UDF columns.",
+          "code": "// Stage data for a flow step\nawait api.contextTable.insertMany('UPLOAD_STAGING', transformedRows);\n\n// Read back\nconst staged = await api.contextTable.find('UPLOAD_STAGING', {\n  where: { status: 'VALID' }, orderBy: { row_number: 'asc' }\n});\n\n// Cleanup\nawait api.contextTable.deleteMany('UPLOAD_STAGING');"
+        }
+      ]
+    },
+    {
+      "id": "rebate-database",
+      "title": "24. Rebate Database",
+      "methods": [
+        {
+          "name": "Rebate DB APIs",
+          "description": "api.rebates.upsertAccrualBatch(data) → Promise<any>\napi.rebates.createAccrual(data) → Promise<any>\napi.rebates.upsertEarning(data) → Promise<any>\napi.rebates.createSettlement(data) → Promise<any>\napi.rebates.createSettlementLine(data) → Promise<any>\napi.rebates.getNextSettlementNumber() → Promise<string>",
+          "code": "// Create accrual batch\nawait api.rebates.upsertAccrualBatch({\n  batch_number: 'ACC-2026-001', rebate_document: 'REB-00123',\n  period: '2026-01', total_amount: 15000, currency: 'USD'\n});\n\n// Create earnings\nawait api.rebates.upsertEarning({\n  rebate_document: 'REB-00123', customer_id: 'C001',\n  period: '2026-01', amount: 5000, earning_type: 'CALCULATED'\n});\n\n// Create settlement\nconst settlementNum = await api.rebates.getNextSettlementNumber();\nawait api.rebates.createSettlement({\n  settlement_number: settlementNum, rebate_document: 'REB-00123',\n  total_amount: 15000, status: 'DRAFT'\n});"
+        }
+      ]
+    },
+    {
+      "id": "credit-release",
+      "title": "25. Credit Release",
+      "methods": [
+        {
+          "name": "api.addOrUpdateCreditRelease(data) → Promise<any>",
+          "description": "Create or update a credit release request."
+        },
+        {
+          "name": "api.logCreditReleaseHistory(data) → Promise<any>",
+          "description": "Log an event in credit release history."
+        }
+      ]
+    },
+    {
+      "id": "transform",
+      "title": "26. Transform",
+      "methods": [
+        {
+          "name": "api.runTransform(scriptName, rows, config?) → Promise<array>",
+          "description": "Execute a .transform.script from S3 in isolated VM context (30s timeout).",
+          "code": "const transformed = await api.runTransform('copa_transform', rawRows, { period: '2025-M12' });"
+        }
+      ]
+    },
+    {
+      "id": "business-operations-patterns",
+      "title": "27. Business Operations Patterns",
+      "content": "3-Step Upload Flow: Upload (Definition + Calculation) > Transform (Calculation only) > Commit (Calculation only, async). Validation via api.output('_validation_failed', ...)."
+    },
+    {
+      "id": "forbidden-apis",
+      "title": "28. Forbidden / Non-Existent APIs",
+      "content": "These do NOT exist — never use them in scripts:\n- require()\n- import\n- api.findById()\n- api.required()\n- api.validate()\n- api.saveWorkflow()\n- api.compare()\n- api.database (standalone)"
+    },
+    {
+      "id": "sandbox-rules",
+      "title": "29. Sandbox Rules",
+      "content": "Default timeout: 15 seconds. Post-approval / async timeout: 14 minutes. NO external libraries. Blocked globals: process, require, global, Buffer.\nAvailable globals: JSON, Date, Math, Array, Object, Map, Set, Promise, etc."
+    }
+  ]
+}
